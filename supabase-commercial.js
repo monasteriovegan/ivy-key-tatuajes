@@ -21,10 +21,10 @@ function ivyStyleContacts() {
 function ivyEnhanceQuote() {
   const form = document.querySelector("#ic-quote");
   if (!form || form.dataset.supabaseEnhanced === "1") return;
-  const pane = form.querySelector('[data-pane="3"]');
-  const price = pane?.querySelector(".iq-price");
+  const extra = form.querySelector("#iq-extra-fields");
+  const extraWrap = form.querySelector("#iq-extra");
   const send = form.querySelector("#iq-send");
-  if (!pane || !price || !send) return;
+  if (!extra || !send) return;
 
   ivyStyleContacts();
   form.dataset.supabaseEnhanced = "1";
@@ -32,42 +32,35 @@ function ivyEnhanceQuote() {
   const block = document.createElement("div");
   block.className = "iq-contact";
   block.innerHTML = `
-    <label class="field">Tu nombre
-      <input name="customer_name" autocomplete="name" maxlength="120" required placeholder="Nombre">
+    <label class="field">Tu nombre <small>(opcional)</small>
+      <input name="customer_name" autocomplete="name" maxlength="120" placeholder="Nombre">
     </label>
-    <label class="field">Tu WhatsApp
-      <input name="customer_phone" autocomplete="tel" inputmode="tel" maxlength="32" required placeholder="+56 9 ...">
+    <label class="field">Tu WhatsApp <small>(opcional)</small>
+      <input name="customer_phone" autocomplete="tel" inputmode="tel" maxlength="32" placeholder="+56 9 ...">
     </label>
     <label class="ivy-hp" aria-hidden="true">Sitio web
       <input name="website" tabindex="-1" autocomplete="off">
     </label>
   `;
-  price.before(block);
+  extra.prepend(block);
 
   const note = document.createElement("p");
   note.className = "iq-save-note";
-  note.textContent = "Al abrir WhatsApp guardaremos esta solicitud para que Ivy pueda continuar tu cotización.";
-  block.after(note);
+  note.hidden = true;
+  (extraWrap || send).after(note);
 
   const priorName = localStorage.getItem("ivy_customer_name");
   const priorPhone = localStorage.getItem("ivy_customer_phone");
   if (priorName) form.elements.customer_name.value = priorName;
   if (priorPhone) form.elements.customer_phone.value = priorPhone;
+  if (priorName) form.dispatchEvent(new Event("input"));
 
-  send.addEventListener("click", (event) => {
-    const name = form.elements.customer_name.value.trim();
-    const phone = form.elements.customer_phone.value.trim();
-    if (name.length < 2 || phone.length < 7) {
-      event.preventDefault();
-      note.className = "iq-save-note error";
-      note.textContent = "Escribe tu nombre y WhatsApp para guardar la cotización antes de continuar.";
-      if (name.length < 2) form.elements.customer_name.focus();
-      else form.elements.customer_phone.focus();
-      return;
-    }
-
-    localStorage.setItem("ivy_customer_name", name);
-    localStorage.setItem("ivy_customer_phone", phone);
+  send.addEventListener("click", () => {
+    const name = form.elements.customer_name?.value?.trim() || "";
+    const phone = form.elements.customer_phone?.value?.trim() || "";
+    if (name.length >= 2) localStorage.setItem("ivy_customer_name", name);
+    if (phone.length >= 7) localStorage.setItem("ivy_customer_phone", phone);
+    if (name.length < 2 || phone.length < 7) return;
 
     const payload = {
       customer_name: name,
@@ -84,6 +77,7 @@ function ivyEnhanceQuote() {
       source_url: location.href
     };
 
+    note.hidden = false;
     note.className = "iq-save-note";
     note.textContent = "Guardando tu solicitud…";
 
@@ -100,8 +94,8 @@ function ivyEnhanceQuote() {
       note.className = "iq-save-note ok";
       note.textContent = "Solicitud registrada. Continúa la conversación con Ivy por WhatsApp.";
     }).catch(() => {
-      note.className = "iq-save-note error";
-      note.textContent = "WhatsApp seguirá funcionando. No pudimos registrar esta solicitud automáticamente.";
+      note.className = "iq-save-note";
+      note.textContent = "Abriendo WhatsApp con todos los datos de tu cotización.";
     });
   });
 }
