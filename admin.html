@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ivy Key · Administración</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#100f0e;color:#eee6da;font-family:Arial,sans-serif}main{max-width:1180px;margin:auto;padding:28px 18px}h1,h2{font-family:Georgia,serif;font-weight:400}.card{background:#181512;border:1px solid #7c684d;padding:18px;margin:14px 0;border-radius:6px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}input,select,button{font:inherit;padding:10px;border:1px solid #806a4d;background:#100f0e;color:#eee6da}button{background:#d7b277;color:#21180e;cursor:pointer}.muted{color:#bcae9a;font-size:13px}.hidden{display:none}.quotes{display:grid;gap:12px}.quote{background:#171411;border:1px solid #66543e;padding:16px}.quote h3{margin:0 0 5px;font-family:Georgia,serif;font-weight:400}.meta{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:#c9b99f;margin:8px 0}.pill{border:1px solid #796348;padding:4px 7px}.money{width:150px}@media(max-width:650px){.row>*{width:100%}.money{width:100%}}
+</style>
+</head>
+<body><main>
+<h1>Ivy Key · Administración</h1>
+<p class="muted">Panel privado para cotizaciones. No está enlazado desde la web pública.</p>
+
+<section id="login" class="card">
+  <h2>Acceso</h2>
+  <p class="muted">Ingresa con el correo autorizado de Ivy. Recibirás un enlace seguro por email.</p>
+  <div class="row"><input id="email" type="email" autocomplete="email" placeholder="correo@ejemplo.com"><button id="send">Enviar enlace</button></div>
+  <p id="loginmsg" class="muted"></p>
+</section>
+
+<section id="panel" class="hidden">
+  <div class="row"><button id="refresh">Actualizar</button><button id="logout">Cerrar sesión</button><span id="who" class="muted"></span></div>
+  <div id="quotes" class="quotes"></div>
+</section>
+</main>
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
+const supabase = createClient("https://mflyxkjbfhibljyvpnyl.supabase.co","sb_publishable_Eg76J5eHpRlTrb7PNX3HKA_343ThKCZ");
+const $=s=>document.querySelector(s), login=$("#login"), panel=$("#panel"), list=$("#quotes"), msg=$("#loginmsg");
+const fmt=n=>n==null?"—":new Intl.NumberFormat("es-CL",{style:"currency",currency:"CLP",maximumFractionDigits:0}).format(n);
+const statusLabels={new:"Nueva",contacted:"Contactada",quoted:"Cotizada",deposit_pending:"Abono pendiente",deposit_paid:"Abono pagado",scheduled:"Agendada",completed:"Completada",cancelled:"Cancelada"};
+
+async function load(){
+  const {data:{user}}=await supabase.auth.getUser();
+  if(!user){login.classList.remove("hidden");panel.classList.add("hidden");return}
+  const {data:admin}=await supabase.from("admin_users").select("user_id").maybeSingle();
+  if(!admin){login.classList.remove("hidden");panel.classList.add("hidden");msg.textContent="Tu cuenta inició sesión, pero todavía no está autorizada como administradora.";return}
+  login.classList.add("hidden");panel.classList.remove("hidden");$("#who").textContent=user.email||"";
+  const {data,error}=await supabase.from("quote_requests").select("*").order("created_at",{ascending:false});
+  if(error){list.innerHTML='<div class="card">No se pudieron cargar las cotizaciones.</div>';return}
+  list.innerHTML=(data||[]).map(q=>`
+    <article class="quote" data-id="${q.id}">
+      <h3>${esc(q.customer_name)} · ${esc(q.design_name)}</h3>
+      <div class="meta"><span class="pill">${esc(q.customer_phone)}</span><span class="pill">${esc(q.body_zone)}</span><span class="pill">${q.size_cm} cm</span><span class="pill">${esc(q.technique)}</span><span class="pill">${new Date(q.created_at).toLocaleString("es-CL")}</span></div>
+      <p>${esc(q.notes||"Sin notas")}</p>
+      <div class="row">
+        <select class="status">${Object.entries(statusLabels).map(([v,l])=>'<option value="'+v+'" '+(q.status===v?'selected':'')+'>'+l+'</option>').join("")}</select>
+        <input class="money amount" type="number" min="0" step="1000" value="${q.quoted_amount_clp??""}" placeholder="Valor CLP">
+        <button class="save">Guardar</button>
+        <span class="muted">Abono 50%: ${fmt(q.deposit_amount_clp)} · Saldo: ${fmt(q.balance_amount_clp)}</span>
+      </div>
+    </article>`).join("") || '<div class="card">Aún no hay cotizaciones.</div>';
+}
+function esc(v){return String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
+
+$("#send").onclick=async()=>{const email=$("#email").value.trim();if(!email)return;msg.textContent="Enviando…";const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});msg.textContent=error?error.message:"Revisa tu correo para abrir el enlace de acceso."};
+$("#refresh").onclick=load;
+$("#logout").onclick=async()=>{await supabase.auth.signOut();location.reload()};
+list.addEventListener("click",async e=>{if(!e.target.classList.contains("save"))return;const card=e.target.closest(".quote"),id=card.dataset.id,status=card.querySelector(".status").value,amountRaw=card.querySelector(".amount").value;const amount=amountRaw===""?null:Number(amountRaw);const patch={status,quoted_amount_clp:amount,deposit_amount_clp:amount==null?null:Math.ceil(amount*.5),balance_amount_clp:amount==null?null:Math.floor(amount*.5)};e.target.textContent="Guardando…";const {error}=await supabase.from("quote_requests").update(patch).eq("id",id);e.target.textContent=error?"Error":"Guardado";setTimeout(()=>{e.target.textContent="Guardar";load()},700)});
+supabase.auth.onAuthStateChange(()=>setTimeout(load,0));load();
+</script>
+</body></html>
